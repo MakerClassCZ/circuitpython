@@ -124,12 +124,26 @@ static int32_t pg_round_fp8(mp_float_t f) {
 
 // Accept an int or float and store as 24.8 fixed-point (rounded). Integer fast path avoids
 // software float on RP2040 - game code sets x/y (via move/setters) every frame, usually with ints.
-static int32_t obj_to_fp(mp_obj_t o) {
+MP_NOINLINE static int32_t obj_to_fp(mp_obj_t o) {
     if (mp_obj_is_int(o)) {
         return pg_int_to_fp8(mp_obj_get_int(o));
     }
     mp_float_t f = mp_obj_get_float(o);
     return pg_round_fp8(f);
+}
+
+// 24.8 fixed-point to a Python float, one copy for the fx/fy/scale getters.
+MP_NOINLINE static mp_obj_t fp8_to_obj(int32_t v) {
+    return mp_obj_new_float(v * (mp_float_t)(1.0 / 256.0));
+}
+
+// One copy of the bool flag getter and setter bodies.
+MP_NOINLINE static mp_obj_t get_flag_obj(mp_obj_t self_in, uint16_t flag) {
+    return mp_obj_new_bool((((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->flags & flag) != 0);
+}
+MP_NOINLINE static mp_obj_t set_flag_obj(mp_obj_t self_in, uint16_t flag, mp_obj_t v) {
+    set_flag(MP_OBJ_TO_PTR(self_in), flag, mp_obj_is_true(v));
+    return mp_const_none;
 }
 
 //|
@@ -185,14 +199,14 @@ static MP_DEFINE_CONST_FUN_OBJ_2(sprite_set_y_obj, sprite_set_y);
 MP_PROPERTY_GETSET(sprite_y_obj, (mp_obj_t)&sprite_get_y_obj, (mp_obj_t)&sprite_set_y_obj);
 
 static mp_obj_t sprite_get_fx(mp_obj_t self_in) {
-    return mp_obj_new_float(((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->x * (mp_float_t)(1.0 / 256.0));
+    return fp8_to_obj(((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->x);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_fx_obj, sprite_get_fx);
 // set_fx is byte-identical to set_x (both store obj_to_fp(v) into ->x) -> reuse set_x's fun obj.
 MP_PROPERTY_GETSET(sprite_fx_obj, (mp_obj_t)&sprite_get_fx_obj, (mp_obj_t)&sprite_set_x_obj);
 
 static mp_obj_t sprite_get_fy(mp_obj_t self_in) {
-    return mp_obj_new_float(((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->y * (mp_float_t)(1.0 / 256.0));
+    return fp8_to_obj(((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->y);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_fy_obj, sprite_get_fy);
 // set_fy is byte-identical to set_y -> reuse set_y's fun obj.
@@ -210,34 +224,31 @@ static MP_DEFINE_CONST_FUN_OBJ_2(sprite_set_frame_obj, sprite_set_frame);
 MP_PROPERTY_GETSET(sprite_frame_obj, (mp_obj_t)&sprite_get_frame_obj, (mp_obj_t)&sprite_set_frame_obj);
 
 static mp_obj_t sprite_get_visible(mp_obj_t self_in) {
-    return mp_obj_new_bool((((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->flags & PICOGAME_SPR_VISIBLE) != 0);
+    return get_flag_obj(self_in, PICOGAME_SPR_VISIBLE);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_visible_obj, sprite_get_visible);
 static mp_obj_t sprite_set_visible(mp_obj_t self_in, mp_obj_t v) {
-    set_flag(MP_OBJ_TO_PTR(self_in), PICOGAME_SPR_VISIBLE, mp_obj_is_true(v));
-    return mp_const_none;
+    return set_flag_obj(self_in, PICOGAME_SPR_VISIBLE, v);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(sprite_set_visible_obj, sprite_set_visible);
 MP_PROPERTY_GETSET(sprite_visible_obj, (mp_obj_t)&sprite_get_visible_obj, (mp_obj_t)&sprite_set_visible_obj);
 
 static mp_obj_t sprite_get_flip_x(mp_obj_t self_in) {
-    return mp_obj_new_bool((((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->flags & PICOGAME_SPR_FLIP_X) != 0);
+    return get_flag_obj(self_in, PICOGAME_SPR_FLIP_X);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_flip_x_obj, sprite_get_flip_x);
 static mp_obj_t sprite_set_flip_x(mp_obj_t self_in, mp_obj_t v) {
-    set_flag(MP_OBJ_TO_PTR(self_in), PICOGAME_SPR_FLIP_X, mp_obj_is_true(v));
-    return mp_const_none;
+    return set_flag_obj(self_in, PICOGAME_SPR_FLIP_X, v);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(sprite_set_flip_x_obj, sprite_set_flip_x);
 MP_PROPERTY_GETSET(sprite_flip_x_obj, (mp_obj_t)&sprite_get_flip_x_obj, (mp_obj_t)&sprite_set_flip_x_obj);
 
 static mp_obj_t sprite_get_flip_y(mp_obj_t self_in) {
-    return mp_obj_new_bool((((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->flags & PICOGAME_SPR_FLIP_Y) != 0);
+    return get_flag_obj(self_in, PICOGAME_SPR_FLIP_Y);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_flip_y_obj, sprite_get_flip_y);
 static mp_obj_t sprite_set_flip_y(mp_obj_t self_in, mp_obj_t v) {
-    set_flag(MP_OBJ_TO_PTR(self_in), PICOGAME_SPR_FLIP_Y, mp_obj_is_true(v));
-    return mp_const_none;
+    return set_flag_obj(self_in, PICOGAME_SPR_FLIP_Y, v);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(sprite_set_flip_y_obj, sprite_set_flip_y);
 MP_PROPERTY_GETSET(sprite_flip_y_obj, (mp_obj_t)&sprite_get_flip_y_obj, (mp_obj_t)&sprite_set_flip_y_obj);
@@ -246,17 +257,11 @@ MP_PROPERTY_GETSET(sprite_flip_y_obj, (mp_obj_t)&sprite_get_flip_y_obj, (mp_obj_
 //|     """Uniform draw scale using nearest-neighbor sampling. ``1.0`` is native size;
 //|     fractional values are allowed. The anchor point stays put."""
 static mp_obj_t sprite_get_scale(mp_obj_t self_in) {
-    return mp_obj_new_float(((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->scale * (mp_float_t)(1.0 / 256.0));
+    return fp8_to_obj(((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->scale);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_scale_obj, sprite_get_scale);
 static mp_obj_t sprite_set_scale(mp_obj_t self_in, mp_obj_t v) {
-    int q;
-    if (mp_obj_is_int(v)) {                          // int fast path (no software float on RP2040)
-        q = pg_int_to_fp8(mp_obj_get_int(v));        // overflow-clamped <<8
-    } else {
-        mp_float_t f = mp_obj_get_float(v);
-        q = pg_round_fp8(f);
-    }
+    int q = obj_to_fp(v);
     if (q < 1) {
         q = 1;
     }
@@ -300,7 +305,7 @@ MP_PROPERTY_GETSET(sprite_angle_obj, (mp_obj_t)&sprite_get_angle_obj, (mp_obj_t)
 //|     producing a shadow silhouette or a dimming overlay. Mutually exclusive with
 //|     `flash`, `dither` and `tint`."""
 static mp_obj_t sprite_get_shadow(mp_obj_t self_in) {
-    return mp_obj_new_bool((((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->flags & PICOGAME_SPR_SHADOW) != 0);
+    return get_flag_obj(self_in, PICOGAME_SPR_SHADOW);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_shadow_obj, sprite_get_shadow);
 static mp_obj_t sprite_set_shadow(mp_obj_t self_in, mp_obj_t v) {
@@ -415,12 +420,11 @@ MP_PROPERTY_GETSET(sprite_add_obj, (mp_obj_t)&sprite_get_add_obj, (mp_obj_t)&spr
 //|     ``scale == 1.0`` and ``angle == 0``; for rotation combined with scaling use
 //|     `angle`. The drawn footprint swaps width and height."""
 static mp_obj_t sprite_get_transpose(mp_obj_t self_in) {
-    return mp_obj_new_bool((((picogame_sprite_obj_t *)MP_OBJ_TO_PTR(self_in))->flags & PICOGAME_SPR_TRANSPOSE) != 0);
+    return get_flag_obj(self_in, PICOGAME_SPR_TRANSPOSE);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(sprite_get_transpose_obj, sprite_get_transpose);
 static mp_obj_t sprite_set_transpose(mp_obj_t self_in, mp_obj_t v) {
-    set_flag(MP_OBJ_TO_PTR(self_in), PICOGAME_SPR_TRANSPOSE, mp_obj_is_true(v));
-    return mp_const_none;
+    return set_flag_obj(self_in, PICOGAME_SPR_TRANSPOSE, v);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(sprite_set_transpose_obj, sprite_set_transpose);
 MP_PROPERTY_GETSET(sprite_transpose_obj, (mp_obj_t)&sprite_get_transpose_obj, (mp_obj_t)&sprite_set_transpose_obj);
